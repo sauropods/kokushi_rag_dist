@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kokushi RAG Search</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        .chat-container {
+            max-width: 800px;
+            margin: 0 auto;
+            height: 90vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .messages {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: white;
+            margin-top: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .input-area {
+            padding: 20px;
+            background: transparent;
+        }
+
+        .message {
+            margin-bottom: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            line-height: 1.6;
+        }
+
+        .user-msg {
+            background-color: #e0f2fe;
+            border-left: 4px solid #0284c7;
+        }
+
+        .ai-msg {
+            background-color: #f0fdf4;
+            border-left: 4px solid #16a34a;
+        }
+
+        .thinking {
+            color: #9ca3af;
+            font-style: italic;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="chat-container">
+        <header className="p-4 text-center">
+            <h1 class="text-2xl font-bold text-gray-700 text-center mt-4"> 医師国家試験 RAG検索システム</h1>
+            <p class="text-center text-gray-500 text-sm">国試10年分のデータベースから回答を生成します</p>
+        </header>
+
+        <div id="messages" class="messages">
+            <div class="message ai-msg">
+                こんにちは！何か知りたいことはありますか？<br>
+                例：「糖尿病の治療薬でどんな問題がでている？」「麻酔薬で問われるポイントは？」
+            </div>
+        </div>
+
+        <div class="input-area flex gap-2">
+            <input type="text" id="queryInput"
+                class="flex-grow p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="質問を入力..." onkeypress="handleKey(event)">
+            <button onclick="sendQuery()" id="sendBtn"
+                class="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 font-bold transition-colors">送信</button>
+        </div>
+    </div>
+
+    <script>
+        const messagesDiv = document.getElementById('messages');
+        const input = document.getElementById('queryInput');
+        const sendBtn = document.getElementById('sendBtn');
+
+        function handleKey(e) {
+            if (e.key === 'Enter') sendQuery();
+        }
+
+        async function sendQuery() {
+            const text = input.value.trim();
+            if (!text) return;
+
+            // Add User Message
+            appendMessage(text, 'user-msg');
+            input.value = '';
+            input.disabled = true;
+            sendBtn.disabled = true;
+
+            // Add Placeholder AI Message
+            const aiMsgDiv = appendMessage('検索・生成中...', 'ai-msg thinking');
+
+            try {
+                const response = await fetch('/api/query', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: text })
+                });
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let fullText = "";
+
+                // Remove "Thinking" style
+                aiMsgDiv.classList.remove('thinking');
+                aiMsgDiv.innerHTML = "";
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    const chunk = decoder.decode(value, { stream: true });
+                    fullText += chunk;
+                    // Simple Markdown render
+                    aiMsgDiv.innerHTML = marked.parse(fullText);
+                    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+                }
+
+            } catch (e) {
+                aiMsgDiv.innerHTML += `<br><span class="text-red-500">Error: ${e.message}</span>`;
+            } finally {
+                input.disabled = false;
+                sendBtn.disabled = false;
+                input.focus();
+            }
+        }
+
+        function appendMessage(html, className) {
+            const div = document.createElement('div');
+            div.className = `message ${className}`;
+            div.innerHTML = html;
+            messagesDiv.appendChild(div);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            return div;
+        }
+    </script>
+
+</body>
+
+</html>
